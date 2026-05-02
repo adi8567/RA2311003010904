@@ -6,5 +6,5 @@ export const loggingConfig = {
   baseUrl: process.env.BASE_URL ?? "",
   authToken: process.env.AUTH_TOKEN ?? "",
   endpoint: "/evaluation-service/logs",
-  timeoutMs: 5000,
+  timeoutMs: 8000,
 };

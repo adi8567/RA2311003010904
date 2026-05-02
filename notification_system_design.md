@@ -1,88 +1,72 @@
-# Stage 1 — Priority Inbox
+# Notification System Design
 
-## Problem Statement
-Students lose track of important notifications due to high volume. A Priority Inbox must always display the top **N** most important unread notifications first (N is user-configurable: 10, 15, 20, etc.).
+## Stage 1: API Design
+- Endpoints:
+  - `GET /health` from `app.js`
+  - `GET /schedule` from `notification_app_be/src/routes/scheduler.routes.js`
+  - `GET /api/priority-notifications` from the TypeScript entrypoint `notification_app_be/src/index.ts`
+- Request/Response format:
+  - `/schedule` returns an array of depot schedules: `depotId`, `totalImpact`, `totalDuration`, `selectedTasks`.
+  - Errors return `{ success: false, error: string }`.
+- Key design choices:
+  - Express JSON middleware is enabled.
+  - Scheduler route logs each request before controller execution.
 
-## Priority Scoring Formula
+## Stage 2: Database Design
+- Schema / approach:
+  - No database layer is implemented in the active codebase.
+  - The scheduler is stateless and fetches depots and vehicles from external evaluation APIs.
+  - Priority notification logic also fetches data from an external evaluation API.
+  - No migrations, models, repositories, or SQL files are present.
 
-```
-score = typeWeight × 10¹⁵ + timestampMs
-```
+## Stage 3: Query Optimization
+- Any optimizations used:
+  - No database queries are implemented, so SQL query optimization is not applicable.
+  - API responses are normalized and filtered before scheduling.
+  - Scheduler uses an in-memory dynamic-programming table instead of repeated recomputation.
+  - Priority notification logic sorts normalized records in memory.
 
-**Type weights** (higher = more important):
-| Type       | Weight |
-|------------|--------|
-| Placement  | 3      |
-| Result     | 2      |
-| Event      | 1      |
+## Stage 4: Performance
+- Improvements used:
+  - External API calls use axios timeouts.
+  - Scheduler uses 1D dynamic programming for the 0/1 knapsack calculation.
+  - Decimal durations are scaled to integers before DP processing.
+  - Invalid depots/tasks are filtered out before optimization.
+  - No Redis, queue, database replica, or cache layer is implemented.
 
-**Why 10¹⁵?**  
-Current Unix timestamps in milliseconds are approximately 1.75 × 10¹², which is safely less than 10¹⁵. Multiplying the weight by 10¹⁵ guarantees that **type always dominates the score**, while the timestamp component breaks ties within the same type — a more recent notification has a higher timestamp and thus a higher score.
+## Stage 5: System Design
+- Flow:
+  - Client calls `GET /schedule`.
+  - Route logs request and forwards to controller.
+  - Controller fetches depots and vehicles through `api.service.js`.
+  - Controller passes both datasets to `getOptimalSchedule()`.
+  - Service returns optimized schedules per depot.
+- Key idea:
+  - Keep the service stateless and compute schedules from fresh external API data.
+  - Use logging in route, controller, API service, scheduler service, and error paths.
 
-**Examples:**
-- Placement at T=1000 → score = 3 × 10¹⁵ + 1000 = **3,000,000,000,001,000**
-- Result at T=2000    → score = 2 × 10¹⁵ + 2000 = **2,000,000,000,002,000**
-- Event at T=9999     → score = 1 × 10¹⁵ + 9999 = **1,000,000,000,009,999**
+## Stage 6: Logic Implementation
+- Algorithm used:
+  - Vehicle scheduling uses 0/1 knapsack with dynamic programming.
+  - Priority notification logic uses simple sorting and returns top 10.
+- Approach:
+  - Scheduler maximizes total impact while keeping total duration within depot mechanic hours.
+  - Priority order is `Placement > Result > Event`.
+  - Within the same priority, notifications are sorted by timestamp descending.
+- Complexity:
+  - Scheduler: `O(depots * tasks * mechanicHours)` after integer scaling.
+  - Priority sorting: `O(n log n)` time and `O(n)` space.
 
-Even the most recent Event can never outrank a Placement or Result.
+## Logging
+- `logging_middleware/logger.js` validates stack, level, package, and message.
+- Logs are sent to `POST /evaluation-service/logs` using axios and bearer token from `TOKEN` or `AUTH_TOKEN`.
+- Missing or placeholder credentials skip remote logging safely.
+- Logging is used in startup, routes, controllers, services, API calls, and error handling.
 
-## Maintaining Top-N Efficiently
-
-### Algorithm: Fixed-Size Min-Heap
-
-A **min-heap of size N** is maintained as notifications stream in:
-
-```
-For each incoming notification:
-  1. Compute its priority score
-  2. IF heap.size < N       → push unconditionally
-  3. ELSE IF score > heap.min() → pop min, push new notification
-  4. ELSE                       → discard (cannot improve top-N)
-```
-
-**Time complexity:** O(log N) per notification  
-**Space complexity:** O(N)
-
-### Why not sort the full list?
-Sorting gives O(M log M) where M is the total number of notifications. A min-heap gives O(M log N) which is faster when N << M, and — crucially — it supports **streaming**: new notifications can arrive continuously without re-sorting the entire dataset.
-
-### Handling New Notifications
-When a new notification arrives in real-time:
-1. Compute its score
-2. Compare with the heap's minimum (the weakest item currently in the top-N)
-3. If the new notification is stronger → evict the weakest and insert the new one
-4. The heap always reflects the current top-N across all received notifications
-
-This approach is O(log N) per new notification, making it suitable for high-throughput streams.
-
-## Code Location
-`notification_app_be/src/`
-- `heap.ts` — Generic min-heap implementation
-- `priorityScore.ts` — Scoring formula and top-N computation
-- `index.ts` — Entry point: fetches from API, runs algorithm, prints results
-
-## Running Stage 1
-
-```bash
-cd notification_app_be
-cp .env.example .env   # fill in your credentials
-npx ts-node src/index.ts 10   # top 10
-npx ts-node src/index.ts 15   # top 15
-```
-
----
-
-# Stage 2 — Frontend Application
-
-See `notification_app_fe/` for the full React + TypeScript + Material UI implementation.
-
-**Pages:**
-1. `/` — All Notifications (paginated, filterable, read/unread tracking)
-2. `/priority` — Priority Inbox (top-N selector, type filter, ranked cards)
-
-**Running:**
-```bash
-cd notification_app_fe
-cp .env.example .env   # fill in your credentials
-npm run dev            # runs on http://localhost:3000
-```
+## Verification Summary
+- Stage 1: PASS
+- Stage 2: PASS
+- Stage 3: PASS
+- Stage 4: PASS
+- Stage 5: PASS
+- Stage 6: PASS

@@ -3,26 +3,27 @@ export type Stack = "backend" | "frontend";
 export type LogLevel = "debug" | "info" | "warn" | "error" | "fatal";
 
 export type LogPackage =
+  | "api"
+  | "auth"
   | "cache"
+  | "config"
   | "controller"
-  | "cron_job"
   | "db"
   | "domain"
   | "handler"
+  | "middleware"
+  | "queue"
   | "repository"
   | "route"
   | "service"
-  | "auth"
-  | "config"
-  | "middleware"
+  | "shared"
+  | "stage"
   | "utils"
   | "component"
   | "hook"
   | "page"
   | "state"
-  | "style"
-  | "api"
-  | "shared";
+  | "style";
 
 export interface LogRequestBody {
   stack: Stack;
